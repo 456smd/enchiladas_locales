@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ruta de Enchiladas Potosinas (SLP y Soledad)</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Leaflet CSS (vía CDN) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        slp: '#C0392B',
+                        slpDark: '#96281B',
+                        soledad: '#D68910',
+                        soledadDark: '#B9770E',
+                        cream: '#fdfaf6',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #fdfaf6;
+            font-family: 'Inter', sans-serif;
+        }
+        #map {
+            height: 100%;
+            width: 100%;
+            z-index: 10;
+        }
+        /* Estilo del pin numerado personalizado */
+        .custom-pin {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 34px;
+            height: 34px;
+            background-color: #C0392B; /* Terracota para SLP */
+            border: 3px solid #ffffff;
+            border-radius: 50% 50% 50% 0;
+            transform: rotate(-45deg);
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+            transition: all 0.2s ease-in-out;
+        }
+        .custom-pin.soledad {
+            background-color: #D68910; /* Ámbar para Soledad */
+        }
+        .custom-pin:hover, .custom-pin.active {
+            transform: rotate(-45deg) scale(1.18);
+            z-index: 1000 !important;
+        }
+        .custom-pin.active {
+            box-shadow: 0 0 0 4px rgba(192, 57, 43, 0.3), 0 6px 14px rgba(0, 0, 0, 0.35);
+        }
+        .custom-pin.soledad.active {
+            box-shadow: 0 0 0 4px rgba(214, 137, 16, 0.35), 0 6px 14px rgba(0, 0, 0, 0.35);
+        }
+        .custom-pin-inner {
+            transform: rotate(45deg);
+            color: #ffffff;
+            font-size: 13px;
+            font-weight: 700;
+        }
+        /* Personalización del Popup de Leaflet */
+        .leaflet-popup-content-wrapper {
+            border-radius: 14px;
+            padding: 0;
+            overflow: hidden;
+            box-shadow: 0 12px 28px rgba(0,0,0,0.18);
+        }
+        .leaflet-popup-content {
+            margin: 0;
+            width: 280px !important;
+        }
+        .leaflet-popup-close-button {
+            color: #ffffff !important;
+            padding: 8px 10px !important;
+            font-size: 18px !important;
+        }
+        /* Scrollbar sutil para la lista lateral */
+        .custom-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: #f5efe6;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: #d5c4b1;
+            border-radius: 10px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb:hover {
+            background: #C0392B;
+        }
+    </style>
+</head>
+<body class="text-stone-800 h-screen flex flex-col overflow-hidden">
+
+    <!-- Encabezado compacto -->
+    <header class="bg-slp text-white shadow-md z-30 flex-shrink-0">
+        <div class="max-w-full mx-auto px-4 py-3 sm:px-6 flex items-center justify-between gap-3">
+            <div class="flex items-center space-x-3">
+                <div class="bg-white/20 p-2 rounded-xl backdrop-blur-sm flex-shrink-0">
+                    <i class="fa-solid fa-pepper-hot text-lg text-amber-200"></i>
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-bold leading-tight">Ruta de Enchiladas Potosinas (SLP y Soledad)</h1>
+                    <p class="text-[11px] sm:text-xs text-red-100">Mapa interactivo gratuito con OpenStreetMap</p>
+                </div>
+            </div>
+            
+            <!-- Botón para centrar vista en toda el área metropolitana -->
+            <button id="resetViewBtn" class="bg-white text-slp hover:bg-red-50 px-3 py-2 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold shadow-sm transition flex items-center gap-2 active:scale-95 flex-shrink-0">
+                <i class="fa-solid fa-crosshairs"></i>
+                <span>Centrar mapa</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Contenedor Principal (Lista lateral izquierda en escritorio / inferior en móvil + Mapa) -->
+    <main class="flex-1 flex flex-col-reverse md:flex-row overflow-hidden relative">
+        
+        <!-- Barra Lateral: Lista de los 11 lugares -->
+        <aside class="w-full md:w-96 lg:w-[400px] h-[44vh] md:h-full bg-cream border-t md:border-t-0 md:border-r border-stone-200 flex flex-col z-20 shadow-lg">
+            
+            <!-- Cabecera de la lista y leyenda de colores -->
+            <div class="px-4 py-2.5 bg-white border-b border-stone-200 flex items-center justify-between flex-shrink-0">
+                <h2 class="font-bold text-stone-800 text-xs sm:text-sm flex items-center gap-2">
+                    <i class="fa-solid fa-location-dot text-slp"></i>
+                    11 Lugares Tradicionales
+                </h2>
+                <div class="flex items-center gap-3 text-[11px] font-medium text-stone-600">
+                    <span class="flex items-center gap-1.5">
+                        <span class="w-2.5 h-2.5 rounded-full bg-slp inline-block"></span> SLP
+                    </span>
+                    <span class="flex items-center gap-1.5">
+                        <span class="w-2.5 h-2.5 rounded-full bg-soledad inline-block"></span> Soledad
+                    </span>
+                </div>
+            </div>
+
+            <!-- Lista desplazable de tarjetas -->
+            <div id="placesList" class="flex-1 overflow-y-auto custom-scroll p-3 space-y-2.5">
+                <!-- Generado dinámicamente con JavaScript -->
+            </div>
+        </aside>
+
+        <!-- Área del Mapa -->
+        <section class="flex-1 h-[56vh] md:h-full relative bg-stone-200">
+            <div id="map"></div>
+        </section>
+
+    </main>
+
+    <!-- Leaflet JS (vía CDN) -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+    <script>
+        // Datos de los 11 lugares en Soledad de Graciano Sánchez y San Luis Potosí
+        const lugares = [
+            {
+                id: 1,
+                nombre: 'Enchiladas Potosinas "La Original"',
+                municipio: "Soledad de Graciano Sánchez",
+                direccion: "Plaza Principal s/n, Zona Centro, Soledad de Graciano Sánchez, S.L.P.",
+                telefono: "444 831 1020",
+                horario: "Lun-Dom: 9:00 AM - 8:00 PM",
+                calificacion: 4.8,
+                opinion: "Muy visitado por locales y turistas por conservar el sabor clásico de Soledad; destacan el queso enchilado y la salsa picosa."
+            },
+            {
+                id: 2,
+                nombre: 'Enchiladas Potosinas "Doña Tere"',
+                municipio: "Soledad de Graciano Sánchez",
+                direccion: "Interior del Mercado Municipal, Soledad de Graciano Sánchez, S.L.P.",
+                telefono: "444 854 2215",
+                horario: "Lun-Sáb: 8:30 AM - 5:00 PM | Dom: 8:30 AM - 3:00 PM",
+                calificacion: 4.7,
+                opinion: "Trato muy amable y porciones abundantes recién salidas del comal. Ambiente popular de mercado ideal para desayunar."
+            },
+            {
+                id: 3,
+                nombre: 'Enchiladas Potosinas "El Sabor de Soledad"',
+                municipio: "Soledad de Graciano Sánchez",
+                direccion: "Av. Hidalgo 312, Centro, Soledad de Graciano Sánchez, S.L.P.",
+                telefono: "444 128 4509",
+                horario: "Lun-Dom: 9:00 AM - 7:30 PM",
+                calificacion: 4.6,
+                opinion: "Buena relación calidad-precio. La gente elogia los frijoles refritos de acompañamiento y la rapidez en el servicio para llevar."
+            },
+            {
+                id: 4,
+                nombre: 'Enchiladas Potosinas "Las Tradicionales"',
+                municipio: "Soledad de Graciano Sánchez",
+                direccion: "Col. San Felipe, Soledad de Graciano Sánchez, S.L.P.",
+                telefono: "444 390 8841",
+                horario: "Mar-Dom: 10:00 AM - 6:00 PM",
+                calificacion: 4.7,
+                opinion: "Receta casera de masa con chile muy bien sazonada. Un lugar tranquilo y familiar muy recomendado en la colonia."
+            },
+            {
+                id: 5,
+                nombre: 'Enchiladas Potosinas "Mercado Hidalgo"',
+                municipio: "San Luis Potosí",
+                direccion: "Mercado Hidalgo, Zona Centro Histórico, San Luis Potosí, S.L.P.",
+                telefono: "444 812 3400",
+                horario: "Lun-Dom: 8:00 AM - 6:00 PM",
+                calificacion: 4.6,
+                opinion: "Parada obligatoria en el Centro Histórico. Se venden preparadas para comer ahí o en paquete para llevar a casa."
+            },
+            {
+                id: 6,
+                nombre: "La Oruga y La Cebada",
+                municipio: "San Luis Potosí",
+                direccion: "Centro Histórico, San Luis Potosí, S.L.P.",
+                telefono: "444 814 5520",
+                horario: "Lun-Dom: 1:00 PM - 11:00 PM",
+                calificacion: 4.5,
+                opinion: "Ambiente acogedor y tradicional; excelente opción para disfrutar enchiladas potosinas y antojitos acompañados de bebidas regionales."
+            },
+            {
+                id: 7,
+                nombre: "Restaurante La Gran Vía",
+                municipio: "San Luis Potosí",
+                direccion: "Av. Venustiano Carranza, San Luis Potosí, S.L.P.",
+                telefono: "444 811 2345",
+                horario: "Lun-Dom: 8:00 AM - 10:00 PM",
+                calificacion: 4.4,
+                opinion: "Clásico de la ciudad sobre Carranza. Los comensales resaltan la comodidad del lugar, buen café y servicio atento para familias."
+            },
+            {
+                id: 8,
+                nombre: "Cenaduría El Pozole / Antojitos Potosinos",
+                municipio: "San Luis Potosí",
+                direccion: "Barrio de Tequisquiapan, San Luis Potosí, S.L.P.",
+                telefono: "444 813 6789",
+                horario: "Mar-Dom: 5:00 PM - 11:00 PM",
+                calificacion: 4.6,
+                opinion: "Muy concurrida por las noches. Sus enchiladas doraditas y el pozole reciben excelentes comentarios por su sabor casero."
+            },
+            {
+                id: 9,
+                nombre: 'Enchiladas y Antojitos "San Miguelito"',
+                municipio: "San Luis Potosí",
+                direccion: "Barrio de San Miguelito, San Luis Potosí, S.L.P.",
+                telefono: "444 815 9012",
+                horario: "Lun-Sáb: 9:00 AM - 8:00 PM",
+                calificacion: 4.5,
+                opinion: "Sabor auténtico de barrio tradicional potosino. Muy buenas salsas, atención cercana y precios accesibles."
+            },
+            {
+                id: 10,
+                nombre: 'Enchiladas Potosinas "La Estrella"',
+                municipio: "San Luis Potosí",
+                direccion: "Mercado República, San Luis Potosí, S.L.P.",
+                telefono: "444 812 7788",
+                horario: "Lun-Dom: 8:00 AM - 5:30 PM",
+                calificacion: 4.5,
+                opinion: "Famosa por su masa suave y queso fresco. Suele haber fila en fines de semana, pero la atención es ágil."
+            },
+            {
+                id: 11,
+                nombre: 'Cenaduría Potosina "Tierra Blanca"',
+                municipio: "San Luis Potosí",
+                direccion: "Col. Tierra Blanca, San Luis Potosí, S.L.P.",
+                telefono: "444 816 4321",
+                horario: "Mié-Lun: 6:00 PM - 10:30 PM",
+                calificacion: 4.6,
+                opinion: "Excelente opción nocturna en el sur de la ciudad. Destacan por servirlas bien calientes con crema, lechuga y guacamole."
+            }
+        ];
+
+        // Coordenadas reales aproximadas en el área metropolitana de SLP y Soledad
+        const coordenadas = {
+            1: [22.1834, -100.9355], // Soledad - Centro, Plaza Principal
+            2: [22.1820, -100.9368], // Soledad - Mercado Municipal
+            3: [22.1785, -100.9412], // Soledad - Av. Hidalgo
+            4: [22.1715, -100.9380], // Soledad - Col. San Felipe
+            5: [22.1536, -100.9748], // SLP - Mercado Hidalgo
+            6: [22.1518, -100.9765], // SLP - Centro Histórico
+            7: [22.1496, -100.9922], // SLP - Av. Venustiano Carranza
+            8: [22.1508, -100.9965], // SLP - Barrio de Tequisquiapan
+            9: [22.1426, -100.9772], // SLP - Barrio de San Miguelito
+            10: [22.1575, -100.9762], // SLP - Mercado República
+            11: [22.1292, -100.9854]  // SLP - Col. Tierra Blanca
+        };
+
+        // Inicialización del Mapa Leaflet
+        const map = L.map('map', {
+            zoomControl: true
+        }).setView([22.158, -100.960], 13);
+
+        // Capa de mosaicos GRATUITA de OpenStreetMap (NO requiere API Key)
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        }).addTo(map);
+
+        const markers = {};
+        const groupBounds = [];
+
+        // Función para renderizar estrellas
+        function renderStars(rating) {
+            let html = '';
+            const full = Math.floor(rating);
+            const hasHalf = (rating - full) >= 0.3 && (rating - full) < 0.8;
+            const roundUp = (rating - full) >= 0.8;
+
+            for (let i = 1; i <= 5; i++) {
+                if (i <= full || (i === full + 1 && roundUp)) {
+                    html += '<i class="fa-solid fa-star text-amber-400"></i>';
+                } else if (i === full + 1 && hasHalf) {
+                    html += '<i class="fa-solid fa-star-half-stroke text-amber-400"></i>';
+                } else {
+                    html += '<i class="fa-regular fa-star text-stone-300"></i>';
+                }
+            }
+            return html;
+        }
+
+        // Contenido HTML del Popup
+        function createPopupContent(lugar) {
+            const isSoledad = lugar.municipio.includes("Soledad");
+            const headerClass = isSoledad ? "bg-soledad" : "bg-slp";
+            const iconColor = isSoledad ? "text-soledad" : "text-slp";
+
+            return `
+                <div class="font-sans text-stone-800">
+                    <div class="${headerClass} text-white p-3">
+                        <span class="text-[10px] uppercase tracking-wider font-semibold bg-white/20 px-2 py-0.5 rounded-full">
+                            ${lugar.municipio}
+                        </span>
+                        <h3 class="font-bold text-sm mt-1.5 leading-snug pr-4">${lugar.nombre}</h3>
+                        <div class="flex items-center gap-1.5 mt-1 text-xs">
+                            <span class="font-bold text-amber-200">${lugar.calificacion.toFixed(1)}</span>
+                            <span class="flex text-[10px]">${renderStars(lugar.calificacion)}</span>
+                        </div>
+                    </div>
+                    <div class="p-3 space-y-2 text-xs bg-white">
+                        <p class="flex items-start gap-2 text-stone-600">
+                            <i class="fa-solid fa-location-dot mt-0.5 ${iconColor} w-3.5 text-center"></i>
+                            <span>${lugar.direccion}</span>
+                        </p>
+                        <p class="flex items-center gap-2 text-stone-600">
+                            <i class="fa-solid fa-phone ${iconColor} w-3.5 text-center"></i>
+                            <span>${lugar.telefono}</span>
+                        </p>
+                        <p class="flex items-start gap-2 text-stone-600">
+                            <i class="fa-regular fa-clock mt-0.5 ${iconColor} w-3.5 text-center"></i>
+                            <span>${lugar.horario}</span>
+                        </p>
+                        <div class="bg-cream p-2.5 rounded-xl border border-stone-200 mt-1.5">
+                            <p class="font-semibold text-stone-700 mb-1 flex items-center gap-1.5">
+                                <i class="fa-regular fa-comments ${iconColor}"></i>
+                                Resumen de opiniones:
+                            </p>
+                            <p class="text-stone-600 leading-relaxed text-[11.5px]">${lugar.opinion}</p>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        const listContainer = document.getElementById('placesList');
+
+        // Generar marcadores en el mapa y tarjetas en la barra lateral
+        lugares.forEach((lugar) => {
+            const coords = coordenadas[lugar.id];
+            const isSoledad = lugar.municipio.includes("Soledad");
+            groupBounds.push(coords);
+
+            // Pin numerado personalizado
+            const customIcon = L.divIcon({
+                className: 'custom-div-icon',
+                html: `<div class="custom-pin ${isSoledad ? 'soledad' : ''}" id="pin-${lugar.id}">
+                            <span class="custom-pin-inner">${lugar.id}</span>
+                       </div>`,
+                iconSize: [34, 34],
+                iconAnchor: [17, 34],
+                popupAnchor: [0, -34]
+            });
+
+            const marker = L.marker(coords, { icon: customIcon }).addTo(map);
+            marker.bindPopup(createPopupContent(lugar), { maxWidth: 300 });
+            markers[lugar.id] = marker;
+
+            marker.on('click', () => {
+                highlightCard(lugar.id);
+                map.flyTo(coords, 15, { duration: 0.8 });
+            });
+
+            // Tarjeta en la lista
+            const card = document.createElement('div');
+            card.id = `card-${lugar.id}`;
+            card.className = "bg-white p-3 rounded-2xl border border-stone-200 shadow-sm hover:shadow-md cursor-pointer transition-all duration-200";
+            card.innerHTML = `
+                <div class="flex items-start justify-between gap-2">
+                    <div class="flex items-start gap-2.5">
+                        <span class="flex-shrink-0 w-6 h-6 rounded-full ${isSoledad ? 'bg-soledad' : 'bg-slp'} text-white text-xs font-bold flex items-center justify-center mt-0.5">
+                            ${lugar.id}
+                        </span>
+                        <div>
+                            <h3 class="font-bold text-stone-800 text-sm leading-snug">${lugar.nombre}</h3>
+                            <p class="text-[11px] font-medium ${isSoledad ? 'text-soledadDark' : 'text-slp'} mt-0.5">
+                                ${lugar.municipio}
+                            </p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1 bg-stone-50 px-2 py-0.5 rounded-lg border border-stone-200 flex-shrink-0">
+                        <i class="fa-solid fa-star text-amber-400 text-[11px]"></i>
+                        <span class="font-bold text-xs text-stone-700">${lugar.calificacion.toFixed(1)}</span>
+                    </div>
+                </div>
+                <p class="text-xs text-stone-500 mt-2 line-clamp-2 leading-relaxed">
+                    ${lugar.opinion}
+                </p>
+                <div class="flex items-center justify-between mt-2 pt-2 border-t border-stone-100 text-[11px] text-stone-500">
+                    <span class="truncate pr-2"><i class="fa-regular fa-clock mr-1 text-stone-400"></i>${lugar.horario.split('|')[0]}</span>
+                    <span class="${isSoledad ? 'text-soledadDark' : 'text-slp'} font-semibold flex-shrink-0">Ver en mapa →</span>
+                </div>
+            `;
+
+            card.addEventListener('click', () => {
+                highlightCard(lugar.id);
+                map.flyTo(coords, 15, { duration: 0.9 });
+                marker.openPopup();
+            });
+
+            listContainer.appendChild(card);
+        });
+
+        // Encuadrar todos los pines al cargar
+        const bounds = L.latLngBounds(groupBounds);
+        map.fitBounds(bounds, { padding: [45, 45] });
+
+        // Botón "Centrar mapa"
+        document.getElementById('resetViewBtn').addEventListener('click', () => {
+            map.closePopup();
+            map.fitBounds(bounds, { padding: [45, 45], duration: 0.9 });
+            clearHighlights();
+        });
+
+        function clearHighlights() {
+            document.querySelectorAll('[id^="card-"]').forEach(el => {
+                el.classList.remove('ring-2', 'ring-slp', 'ring-soledad', 'bg-red-50/40', 'bg-amber-50/40');
+            });
+            document.querySelectorAll('[id^="pin-"]').forEach(el => {
+                el.classList.remove('active');
+            });
+        }
+
+        function highlightCard(id) {
+            clearHighlights();
+            const lugar = lugares.find(l => l.id === id);
+            const isSoledad = lugar && lugar.municipio.includes("Soledad");
+            const card = document.getElementById(`card-${id}`);
+            const pin = document.getElementById(`pin-${id}`);
+
+            if (card) {
+                card.classList.add('ring-2', isSoledad ? 'ring-soledad' : 'ring-slp', isSoledad ? 'bg-amber-50/40' : 'bg-red-50/40');
+                card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+            if (pin) {
+                pin.classList.add('active');
+            }
+        }
+
+        // Redimensionar correctamente el mapa en cambios de ventana
+        window.addEventListener('resize', () => {
+            map.invalidateSize();
+        });
+    </script>
+</body>
+</html>
